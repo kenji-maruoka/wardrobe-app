@@ -51,6 +51,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 <body>
 <main id="app"></main>
 <input type="file" id="cam" accept="image/*" capture="environment">
+<input type="file" id="pic" accept="image/*">
 <input type="file" id="imp" accept="application/json,.json">
 <script>
 const KEY='wardrobe-items-v1';
@@ -72,7 +73,7 @@ function render(){
   $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button></div>
   <div class="help"><h2>使い方</h2><p class="note">持っている服を登録して、一覧と合計金額を確認できます。</p>
   <h3>服を登録する</h3><ol><li>一覧の「＋ 服を追加」を押します。</li><li>名称、ブランド、色、サイズ、購入価格を入力します。</li><li>「保存する」を押すと一覧に追加されます。</li></ol>
-  <h3>写真を登録する</h3><ol><li>詳細画面の「カメラで撮影」を押します。</li><li>スマホではカメラが起動します。パソコンではファイルを選びます。</li><li>写真を選んだあと、「保存する」を押して確定します。</li></ol><p class="note">撮り直すときは同じボタンから再度撮影します。</p>
+  <h3>写真を登録する</h3><ol><li>詳細画面で「カメラで撮影」か「端末から選ぶ」を押します。</li><li>カメラ撮影では、スマホでカメラが起動します。パソコンではファイルを選びます。</li><li>端末から選ぶでは、スマホのアルバムやパソコンのフォルダにある画像を選べます。</li><li>写真を選んだあと、「保存する」を押して確定します。</li></ol><p class="note">写真を変えるときは、同じボタンからもう一度選びます。</p>
   <h3>確認・編集する</h3><p>一覧の服をタップすると詳細が開きます。内容を直して「保存する」を押してください。</p>
   <h3>合計金額</h3><p>一覧の上部に、登録した服の購入価格の合計と点数が表示されます。価格を入れていない服は0円として数えます。</p>
   <h3>処分した服を削除する</h3><p>詳細画面の「処分して削除」を押し、確認で「削除する」を選びます。削除すると元に戻せません。</p>
@@ -82,7 +83,7 @@ function render(){
   const isNew=!items.some(i=>i.id===draft.id);
   $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button></div>
   <div class="photo">${draft.photo?`<img src="${draft.photo}" alt="">`:'写真が未登録です'}</div>
-  <button class="btn" id="shoot">📷 ${draft.photo?'撮り直す':'カメラで撮影'}</button>
+  <div class="row" style="gap:10px"><button class="btn" id="shoot">📷 ${draft.photo?'撮り直す':'カメラで撮影'}</button><button class="btn" id="pick">🖼 端末から選ぶ</button></div>
   <label for="f-name">名称</label><input type="text" id="f-name" value="${esc(draft.name)}" placeholder="例：オックスフォードシャツ">
   <label for="f-brand">ブランド</label><input type="text" id="f-brand" value="${esc(draft.brand)}">
   <div class="row"><div><label for="f-color">色</label><input type="text" id="f-color" value="${esc(draft.color)}"></div><div><label for="f-size">サイズ</label><input type="text" id="f-size" value="${esc(draft.size)}"></div></div>
@@ -103,6 +104,7 @@ $.addEventListener('click',e=>{
   case'impbtn':document.getElementById('imp').click();break;
   case'back':view='list';render();break;
   case'shoot':readForm();document.getElementById('cam').click();break;
+  case'pick':readForm();document.getElementById('pic').click();break;
   case'save':readForm();draft.price=draft.price===''?'':Number(draft.price);
    const idx=items.findIndex(i=>i.id===draft.id);if(idx>=0)items[idx]={...draft};else items.unshift({...draft});
    if(persist()){view='list';render()}break;
@@ -111,7 +113,7 @@ $.addEventListener('click',e=>{
   case'yes':items=items.filter(i=>i.id!==draft.id);persist();view='list';render();break;
  }
 });
-document.getElementById('cam').addEventListener('change',e=>{
+function onPhoto(e){
  const f=e.target.files[0];e.target.value='';if(!f)return;
  const r=new FileReader();
  r.onload=()=>{const img=new Image();img.onload=()=>{
@@ -121,7 +123,8 @@ document.getElementById('cam').addEventListener('change',e=>{
   draft.photo=c.toDataURL('image/jpeg',.72);render();
  };img.src=r.result};
  r.readAsDataURL(f);
-});
+}
+['cam','pic'].forEach(id=>document.getElementById(id).addEventListener('change',onPhoto));
 function exportData(){
  if(!items.length)return showToast('エクスポートするデータがありません');
  const d=new Date(),z=n=>String(n).padStart(2,'0');
