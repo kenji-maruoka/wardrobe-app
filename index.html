@@ -71,7 +71,16 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:36px}
 .btn:disabled{opacity:.4;cursor:default}
 .search{display:block;width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:16px;padding:10px 12px;border-radius:0;margin-bottom:12px;-webkit-appearance:none;appearance:none}
 .search:focus{border-color:var(--ink)}
-.rc{font-size:12px;color:var(--sub);margin:-4px 0 10px}
+.rc{font-size:12px;color:var(--sub)}
+.flt{margin-bottom:6px}
+.flt label{margin:0 0 4px}
+.sel{display:block;width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:16px;padding:9px 10px;border-radius:0}
+.dr{margin-top:12px}
+.dr2{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;color:var(--sub)}
+.dr2 input[type=date]{font-size:16px}
+.rc{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 0}
+.rc[hidden]{display:none}
+.link2{background:none;border:0;border-bottom:1px solid var(--line);color:var(--ink);font:inherit;font-size:12px;padding:2px 0;cursor:pointer}
 input[type=file]{display:none}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -85,7 +94,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 const KEY='wardrobe-items-v1';
 let sortKey='created',sortDir='desc';
 try{const v=JSON.parse(localStorage.getItem('wardrobe-sort')||'null');if(v&&['created','date','price'].includes(v.k)){sortKey=v.k;sortDir=v.d==='asc'?'asc':'desc'}}catch(e){}
-let q='',layout='tile',selMode=false,sel=new Set(),bconf=false;
+let q='',fb='',fd1='',fd2='',layout='tile',selMode=false,sel=new Set(),bconf=false;
 try{if(localStorage.getItem('wardrobe-layout')==='row')layout='row'}catch(e){}
 let items=[],view='list',draft=null,confirming=false,toast='';
 try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
@@ -132,13 +141,12 @@ function selBar(){
  return `<div class="selbar"><div class="in"><button class="btn del" id="bdel"${n?'':' disabled'}>${n?'選択した'+n+'点を削除':'削除する服を選んでください'}</button></div></div>`;
 }
 const norm=t=>String(t||'').normalize('NFKC').toLowerCase();
-function has(h,w){let k=-1;while((k=h.indexOf(w,k+1))>=0){if(!/\d/.test(w[0])||k===0||!/\d/.test(h[k-1]))return true}return false}
 function match(i){
- const t=norm(q).split(/\s+/).filter(Boolean);if(!t.length)return true;
- const nb=norm(i.name)+' '+norm(i.brand);let dh='';
- const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(i.date||'');
- if(m){const y=m[1],mm=m[2],n=String(+mm);dh=` ${y}/${mm} ${y}/${n} ${y}-${mm} ${y}-${n} ${y}年${mm}月 ${y}年${n}月 ${y}年 ${n}月 ${mm}月 ${i.date} ${y}/${mm}/${m[3]}`}
- return t.every(w=>nb.includes(w)||has(dh,w));
+ const t=norm(q).split(/\s+/).filter(Boolean),nm=norm(i.name);
+ if(!t.every(w=>nm.includes(w)))return false;
+ if(fb==='__none'){if(i.brand)return false}else if(fb&&i.brand!==fb)return false;
+ if(fd1||fd2){if(!i.date)return false;if(fd1&&i.date<fd1)return false;if(fd2&&i.date>fd2)return false}
+ return true;
 }
 const visible=()=>sorted().filter(match);
 function navList(){const v=visible();return v.some(i=>i.id===draft.id)?v:sorted()}
@@ -147,9 +155,16 @@ function listBody(){
  const v=visible();
  return v.length?v.map(itemHtml).join(''):`<div class="empty">該当する服がありません。</div>`;
 }
-const rcText=()=>q.trim()?visible().length+'件が該当':'';
+const act=()=>!!(q.trim()||fb||fd1||fd2);
+const rcText=()=>visible().length+'件が該当';
 function searchHtml(){
- return `<input type="search" class="search" id="q" value="${esc(q)}" placeholder="名称・ブランド・購入日（例：2024/03）で検索" enterkeyhint="search" autocomplete="off" aria-label="検索"><div class="rc" id="rc"${q.trim()?'':' hidden'}>${rcText()}</div>`;
+ const bs=[...new Set(items.map(i=>i.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ja'));
+ if(fb&&fb!=='__none'&&!bs.includes(fb))fb='';
+ const none=items.some(i=>!i.brand);
+ return `<input type="search" class="search" id="q" value="${esc(q)}" placeholder="名称で検索" enterkeyhint="search" autocomplete="off" aria-label="名称で検索">
+ <div class="flt"><label for="fb">ブランド</label><select id="fb" class="sel"><option value="">すべて</option>${bs.map(b=>`<option value="${esc(b)}"${b===fb?' selected':''}>${esc(b)}</option>`).join('')}${none?`<option value="__none"${fb==='__none'?' selected':''}>（未設定）</option>`:''}</select>
+ <div class="dr"><label for="fd1">購入日</label><div class="dr2"><input type="date" id="fd1" value="${esc(fd1)}" aria-label="購入日の開始日"><span>〜</span><input type="date" id="fd2" value="${esc(fd2)}" aria-label="購入日の終了日"></div></div></div>
+ <div class="rc" id="rc"${act()?'':' hidden'}><span id="rct">${rcText()}</span><button class="link2" id="fclr">条件をクリア</button></div><div style="height:14px"></div>`;
 }
 function isDirty(){
  const o=items.find(i=>i.id===draft.id);if(!o)return false;
@@ -170,7 +185,7 @@ function render(){
   <h3>服を登録する</h3><ol><li>一覧の「＋ 服を追加」を押します。</li><li>名称、ブランド、色、サイズ、購入価格、購入日を入力します。</li><li>「保存する」を押すと一覧に追加されます。</li></ol>
   <h3>写真を登録する</h3><ol><li>詳細画面で「カメラで撮影」か「端末から選ぶ」を押します。</li><li>カメラ撮影では、スマホでカメラが起動します。パソコンではファイルを選びます。</li><li>端末から選ぶでは、スマホのアルバムやパソコンのフォルダにある画像を選べます。</li><li>写真を選んだあと、「保存する」を押して確定します。</li></ol><p class="note">写真を変えるときは、同じボタンからもう一度選びます。</p>
   <h3>確認・編集する</h3><p>一覧の服をタップすると詳細が開きます。内容を直して「保存する」を押してください。</p><p>詳細画面の右上にある「前へ」「次へ」で、一覧の並び順どおりに隣の服へ移動できます。未保存の変更があるときは移動できないので、先に保存してください。</p>
-  <h3>検索</h3><p>一覧の上の検索欄に、名称・ブランド・購入日（月まで）を入力すると、一致する服だけが表示されます。購入日は「2024/03」「2024-3」「2024年3月」のように入力できます。スペースで区切ると、すべてに一致する服だけに絞れます。検索中は、詳細画面の「前へ」「次へ」も絞り込んだ服の間を移動します。</p>
+  <h3>検索</h3><p>一覧の上で、服を絞り込めます。「名称で検索」は、名称の一部を入力します（スペース区切りで、すべてに一致する服だけに絞れます）。「ブランド」は、登録済みのブランド名の一覧から選びます。「購入日」は、カレンダーで開始日と終了日を選ぶと、その期間に購入した服だけが表示されます（片方だけでも使えます）。条件は組み合わせられ、「条件をクリア」で解除できます。検索中は、詳細画面の「前へ」「次へ」も絞り込んだ服の間を移動します。</p>
   <h3>表示の切り替え</h3><p>一覧の「タイル」「リスト」で表示を切り替えられます。リスト表示は写真を小さくして、たくさんの服を一度に見られます。どちらの表示にも購入日を表示します。選んだ表示は次回も引き継がれます。</p>
   <h3>並べ替え</h3><p>一覧の「登録日」「購入日」「購入金額」を押すと、その順に並びます。右側のボタンで新しい順・古い順（金額は高い順・安い順）を切り替えられます。購入日や購入金額が未入力の服は、いつも最後に並びます。選んだ並び順は次回も引き継がれます。</p>
   <h3>合計金額</h3><p>一覧の上部に、登録した服の購入価格の合計と点数が表示されます。価格を入れていない服は0円として数えます。</p>
@@ -193,12 +208,14 @@ function render(){
  if(toast)$.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${esc(toast)}</div>`);
 }
 function openDetail(it){draft=it?{...it}:{id:'i'+Date.now().toString(36),name:'',brand:'',color:'',size:'',price:'',date:'',created:Date.now(),photo:''};confirming=false;view='detail';render();scrollTo(0,0)}
-$.addEventListener('input',e=>{
- if(e.target.id!=='q')return;
- q=e.target.value;
+function onFilter(e){
+ const id=e.target.id,v=e.target.value;
+ if(id==='q')q=v;else if(id==='fb')fb=v;else if(id==='fd1')fd1=v;else if(id==='fd2')fd2=v;else return;
  document.getElementById('lv').innerHTML=listBody();
- const rc=document.getElementById('rc');if(rc){rc.textContent=rcText();rc.hidden=!q.trim()}
-});
+ const rc=document.getElementById('rc');if(rc){rc.hidden=!act();document.getElementById('rct').textContent=rcText()}
+}
+$.addEventListener('input',onFilter);
+$.addEventListener('change',onFilter);
 $.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;
  if(t.dataset.open){if(selMode){const id=t.dataset.open;sel.has(id)?sel.delete(id):sel.add(id);bconf=false;render();return}return openDetail(items.find(i=>i.id===t.dataset.open))}
@@ -209,6 +226,7 @@ $.addEventListener('click',e=>{
   case'dir':sortDir=sortDir==='desc'?'asc':'desc';saveSort();render();break;
   case'exp':exportData();break;
   case'help':selMode=false;sel.clear();bconf=false;view='help';render();scrollTo(0,0);break;
+  case'fclr':q='';fb='';fd1='';fd2='';render();break;
   case'sstart':selMode=true;sel=new Set();bconf=false;render();break;
   case'scancel':selMode=false;sel.clear();bconf=false;render();break;
   case'sall':{const v=visible(),all=v.length>0&&v.every(i=>sel.has(i.id));v.forEach(i=>all?sel.delete(i.id):sel.add(i.id));bconf=false;render();break}
