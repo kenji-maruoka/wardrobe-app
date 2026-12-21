@@ -69,6 +69,9 @@ input[type=date]{-webkit-appearance:none;appearance:none;min-height:36px}
 .selbar .btn{margin:0}
 .selbar p{margin:0 0 10px;font-size:14px}
 .btn:disabled{opacity:.4;cursor:default}
+.search{display:block;width:100%;border:1px solid var(--line);background:var(--surface);color:var(--ink);font:inherit;font-size:16px;padding:10px 12px;border-radius:0;margin-bottom:12px;-webkit-appearance:none;appearance:none}
+.search:focus{border-color:var(--ink)}
+.rc{font-size:12px;color:var(--sub);margin:-4px 0 10px}
 input[type=file]{display:none}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -82,7 +85,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 const KEY='wardrobe-items-v1';
 let sortKey='created',sortDir='desc';
 try{const v=JSON.parse(localStorage.getItem('wardrobe-sort')||'null');if(v&&['created','date','price'].includes(v.k)){sortKey=v.k;sortDir=v.d==='asc'?'asc':'desc'}}catch(e){}
-let layout='tile',selMode=false,sel=new Set(),bconf=false;
+let q='',layout='tile',selMode=false,sel=new Set(),bconf=false;
 try{if(localStorage.getItem('wardrobe-layout')==='row')layout='row'}catch(e){}
 let items=[],view='list',draft=null,confirming=false,toast='';
 try{items=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){items=[]}
@@ -119,7 +122,7 @@ function itemHtml(i){
  return `<button class="card${on?' sel':''}" data-open="${i.id}"${selMode?` aria-pressed="${on}"`:''}><div class="thumb">${i.photo?`<img src="${i.photo}" alt="">`:'写真なし'}${selMode?`<span class="ck">${on?'✓':''}</span>`:''}</div><div class="tx"><div class="b">${esc(i.brand)||'&nbsp;'}</div><div class="n">${esc(i.name)||'名称未設定'}</div>${cardTxt(i)}</div></button>`;
 }
 function ctlHtml(){
- if(selMode){const n=sel.size;return `<div class="ctl"><button class="chip" id="scancel">キャンセル</button><span class="cnt2">${n}点選択中</span><button class="chip" id="sall">${n===items.length?'全解除':'全選択'}</button></div>`}
+ if(selMode){const n=sel.size,v=visible(),all=v.length>0&&v.every(i=>sel.has(i.id));return `<div class="ctl"><button class="chip" id="scancel">キャンセル</button><span class="cnt2">${n}点選択中</span><button class="chip" id="sall">${all?'全解除':'全選択'}</button></div>`}
  const c=(k,l)=>`<button class="chip${layout===k?' on':''}" data-layout="${k}" aria-pressed="${layout===k}">${l}</button>`;
  return `<div class="ctl"><div class="seg" role="group" aria-label="表示切り替え">${c('tile','タイル')}${c('row','リスト')}</div><button class="chip" id="sstart">選択</button></div>`;
 }
@@ -127,6 +130,26 @@ function selBar(){
  const n=sel.size;
  if(bconf)return `<div class="selbar"><div class="in"><p>選択した${n}点を削除します。元に戻せません。</p><div class="row" style="gap:10px"><button class="btn" id="bno">キャンセル</button><button class="btn del" id="byes">削除する</button></div></div></div>`;
  return `<div class="selbar"><div class="in"><button class="btn del" id="bdel"${n?'':' disabled'}>${n?'選択した'+n+'点を削除':'削除する服を選んでください'}</button></div></div>`;
+}
+const norm=t=>String(t||'').normalize('NFKC').toLowerCase();
+function has(h,w){let k=-1;while((k=h.indexOf(w,k+1))>=0){if(!/\d/.test(w[0])||k===0||!/\d/.test(h[k-1]))return true}return false}
+function match(i){
+ const t=norm(q).split(/\s+/).filter(Boolean);if(!t.length)return true;
+ const nb=norm(i.name)+' '+norm(i.brand);let dh='';
+ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(i.date||'');
+ if(m){const y=m[1],mm=m[2],n=String(+mm);dh=` ${y}/${mm} ${y}/${n} ${y}-${mm} ${y}-${n} ${y}年${mm}月 ${y}年${n}月 ${y}年 ${n}月 ${mm}月 ${i.date} ${y}/${mm}/${m[3]}`}
+ return t.every(w=>nb.includes(w)||has(dh,w));
+}
+const visible=()=>sorted().filter(match);
+function navList(){const v=visible();return v.some(i=>i.id===draft.id)?v:sorted()}
+function listBody(){
+ if(!items.length)return `<div class="empty">まだ服が登録されていません。<br>下のボタンから追加しましょう。</div>`;
+ const v=visible();
+ return v.length?v.map(itemHtml).join(''):`<div class="empty">該当する服がありません。</div>`;
+}
+const rcText=()=>q.trim()?visible().length+'件が該当':'';
+function searchHtml(){
+ return `<input type="search" class="search" id="q" value="${esc(q)}" placeholder="名称・ブランド・購入日（例：2024/03）で検索" enterkeyhint="search" autocomplete="off" aria-label="検索"><div class="rc" id="rc"${q.trim()?'':' hidden'}>${rcText()}</div>`;
 }
 function isDirty(){
  const o=items.find(i=>i.id===draft.id);if(!o)return false;
@@ -139,7 +162,7 @@ function render(){
  if(view==='list'){
   const total=items.reduce((s,i)=>s+(Number(i.price)||0),0);
   $.innerHTML=`<div class="head"><h1>クローゼット</h1><div class="total">${yen(total)}<small>${items.length}点</small></div><div class="tools"><button id="exp">エクスポート</button><button id="impbtn">インポート</button><button id="help">使い方</button></div></div>
-  ${items.length>1?sortBar():''}${items.length?ctlHtml():''}<div class="${layout==='row'?'listv':'grid'}">${items.length?sorted().map(itemHtml).join(''):`<div class="empty">まだ服が登録されていません。<br>下のボタンから追加しましょう。</div>`}</div>
+  ${items.length?searchHtml():''}${items.length>1?sortBar():''}${items.length?ctlHtml():''}<div class="${layout==='row'?'listv':'grid'}" id="lv">${listBody()}</div>
   ${selMode?selBar():`<button class="fab" id="add">＋ 服を追加</button>`}`;
  }else if(view==='help'){
   $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button></div>
@@ -147,6 +170,7 @@ function render(){
   <h3>服を登録する</h3><ol><li>一覧の「＋ 服を追加」を押します。</li><li>名称、ブランド、色、サイズ、購入価格、購入日を入力します。</li><li>「保存する」を押すと一覧に追加されます。</li></ol>
   <h3>写真を登録する</h3><ol><li>詳細画面で「カメラで撮影」か「端末から選ぶ」を押します。</li><li>カメラ撮影では、スマホでカメラが起動します。パソコンではファイルを選びます。</li><li>端末から選ぶでは、スマホのアルバムやパソコンのフォルダにある画像を選べます。</li><li>写真を選んだあと、「保存する」を押して確定します。</li></ol><p class="note">写真を変えるときは、同じボタンからもう一度選びます。</p>
   <h3>確認・編集する</h3><p>一覧の服をタップすると詳細が開きます。内容を直して「保存する」を押してください。</p><p>詳細画面の右上にある「前へ」「次へ」で、一覧の並び順どおりに隣の服へ移動できます。未保存の変更があるときは移動できないので、先に保存してください。</p>
+  <h3>検索</h3><p>一覧の上の検索欄に、名称・ブランド・購入日（月まで）を入力すると、一致する服だけが表示されます。購入日は「2024/03」「2024-3」「2024年3月」のように入力できます。スペースで区切ると、すべてに一致する服だけに絞れます。検索中は、詳細画面の「前へ」「次へ」も絞り込んだ服の間を移動します。</p>
   <h3>表示の切り替え</h3><p>一覧の「タイル」「リスト」で表示を切り替えられます。リスト表示は写真を小さくして、たくさんの服を一度に見られます。どちらの表示にも購入日を表示します。選んだ表示は次回も引き継がれます。</p>
   <h3>並べ替え</h3><p>一覧の「登録日」「購入日」「購入金額」を押すと、その順に並びます。右側のボタンで新しい順・古い順（金額は高い順・安い順）を切り替えられます。購入日や購入金額が未入力の服は、いつも最後に並びます。選んだ並び順は次回も引き継がれます。</p>
   <h3>合計金額</h3><p>一覧の上部に、登録した服の購入価格の合計と点数が表示されます。価格を入れていない服は0円として数えます。</p>
@@ -155,7 +179,7 @@ function render(){
   <h3>データの保存について</h3><ul><li>データはこの端末のこのブラウザの中にだけ保存され、外部には送信されません。</li><li>ブラウザの閲覧データを消すと、登録した服も消えます。</li><li>機種変更やブラウザの変更の前に、エクスポートしておくと安心です。</li><li>写真が増えると保存容量が足りなくなることがあります。その場合は警告が出ます。</li></ul></div>`;
  }else{
   const isNew=!items.some(i=>i.id===draft.id);
-  const ls=sorted(),ix=ls.findIndex(i=>i.id===draft.id),hid=c=>c?'':' style="visibility:hidden"';
+  const ls=navList(),ix=ls.findIndex(i=>i.id===draft.id),hid=c=>c?'':' style="visibility:hidden"';
   $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button>${isNew?'':`<div class="nav"><button class="link" id="prev" aria-label="前の服"${hid(ix>0)}>‹ 前へ</button><span class="cnt">${ix+1} / ${ls.length}</span><button class="link" id="next" aria-label="次の服"${hid(ix<ls.length-1)}>次へ ›</button></div>`}</div>
   <div class="photo">${draft.photo?`<img src="${draft.photo}" alt="">`:'写真が未登録です'}</div>
   <div class="row" style="gap:10px"><button class="btn" id="shoot">📷 ${draft.photo?'撮り直す':'カメラで撮影'}</button><button class="btn" id="pick">🖼 端末から選ぶ</button></div>
@@ -169,6 +193,12 @@ function render(){
  if(toast)$.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${esc(toast)}</div>`);
 }
 function openDetail(it){draft=it?{...it}:{id:'i'+Date.now().toString(36),name:'',brand:'',color:'',size:'',price:'',date:'',created:Date.now(),photo:''};confirming=false;view='detail';render();scrollTo(0,0)}
+$.addEventListener('input',e=>{
+ if(e.target.id!=='q')return;
+ q=e.target.value;
+ document.getElementById('lv').innerHTML=listBody();
+ const rc=document.getElementById('rc');if(rc){rc.textContent=rcText();rc.hidden=!q.trim()}
+});
 $.addEventListener('click',e=>{
  const t=e.target.closest('button');if(!t)return;
  if(t.dataset.open){if(selMode){const id=t.dataset.open;sel.has(id)?sel.delete(id):sel.add(id);bconf=false;render();return}return openDetail(items.find(i=>i.id===t.dataset.open))}
@@ -181,14 +211,14 @@ $.addEventListener('click',e=>{
   case'help':selMode=false;sel.clear();bconf=false;view='help';render();scrollTo(0,0);break;
   case'sstart':selMode=true;sel=new Set();bconf=false;render();break;
   case'scancel':selMode=false;sel.clear();bconf=false;render();break;
-  case'sall':sel=sel.size===items.length?new Set():new Set(items.map(i=>i.id));bconf=false;render();break;
+  case'sall':{const v=visible(),all=v.length>0&&v.every(i=>sel.has(i.id));v.forEach(i=>all?sel.delete(i.id):sel.add(i.id));bconf=false;render();break}
   case'bdel':if(sel.size){bconf=true;render()}break;
   case'bno':bconf=false;render();break;
   case'byes':{const n=sel.size;items=items.filter(i=>!sel.has(i.id));const ok=persist();selMode=false;sel=new Set();bconf=false;if(ok)showToast(n+'点を削除しました');else render();break}
   case'impbtn':document.getElementById('imp').click();break;
   case'back':view='list';render();break;
   case'prev':case'next':{readForm();if(isDirty())return showToast('未保存の変更があります。保存してから移動してください');
-   const ls=sorted(),ix=ls.findIndex(i=>i.id===draft.id),n=ls[ix+(t.id==='next'?1:-1)];if(n)openDetail(n);break}
+   const ls=navList(),ix=ls.findIndex(i=>i.id===draft.id),n=ls[ix+(t.id==='next'?1:-1)];if(n)openDetail(n);break}
   case'shoot':readForm();document.getElementById('cam').click();break;
   case'pick':readForm();document.getElementById('pic').click();break;
   case'save':readForm();draft.price=draft.price===''?'':Number(draft.price);
