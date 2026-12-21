@@ -50,6 +50,7 @@ input:focus{border-bottom-color:var(--ink)}
 .chip{border:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:12px;padding:6px 12px;border-radius:16px;cursor:pointer}
 .chip.on{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 input[type=date]{-webkit-appearance:none;appearance:none;min-height:36px}
+.nav{display:flex;align-items:center;gap:6px}.nav .link{font-size:14px}.cnt{font-size:12px;color:var(--sub);min-width:44px;text-align:center}
 input[type=file]{display:none}
 button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
@@ -95,6 +96,10 @@ function cardSub(i){
  if(sortKey==='created')a.push(new Date(reg(i)).toLocaleDateString('ja-JP'));
  return esc(a.join(' · '))||'&nbsp;';
 }
+function isDirty(){
+ const o=items.find(i=>i.id===draft.id);if(!o)return false;
+ return ['name','brand','color','size','date','photo'].some(k=>(o[k]||'')!==(draft[k]||''))||String(o.price??'')!==String(draft.price??'');
+}
 function persist(){try{localStorage.setItem(KEY,JSON.stringify(items));return true}catch(e){showToast('保存できませんでした。写真を減らして再度お試しください');return false}}
 function showToast(m){toast=m;render();setTimeout(()=>{toast='';render()},2600)}
 function readForm(){if(view!=='detail')return;['name','brand','color','size','price','date'].forEach(k=>{const el=document.getElementById('f-'+k);if(el)draft[k]=el.value})}
@@ -109,7 +114,7 @@ function render(){
   <div class="help"><h2>使い方</h2><p class="note">持っている服を登録して、一覧と合計金額を確認できます。</p>
   <h3>服を登録する</h3><ol><li>一覧の「＋ 服を追加」を押します。</li><li>名称、ブランド、色、サイズ、購入価格、購入日を入力します。</li><li>「保存する」を押すと一覧に追加されます。</li></ol>
   <h3>写真を登録する</h3><ol><li>詳細画面で「カメラで撮影」か「端末から選ぶ」を押します。</li><li>カメラ撮影では、スマホでカメラが起動します。パソコンではファイルを選びます。</li><li>端末から選ぶでは、スマホのアルバムやパソコンのフォルダにある画像を選べます。</li><li>写真を選んだあと、「保存する」を押して確定します。</li></ol><p class="note">写真を変えるときは、同じボタンからもう一度選びます。</p>
-  <h3>確認・編集する</h3><p>一覧の服をタップすると詳細が開きます。内容を直して「保存する」を押してください。</p>
+  <h3>確認・編集する</h3><p>一覧の服をタップすると詳細が開きます。内容を直して「保存する」を押してください。</p><p>詳細画面の右上にある「前へ」「次へ」で、一覧の並び順どおりに隣の服へ移動できます。未保存の変更があるときは移動できないので、先に保存してください。</p>
   <h3>並べ替え</h3><p>一覧の「登録日」「購入日」「購入金額」を押すと、その順に並びます。右側のボタンで新しい順・古い順（金額は高い順・安い順）を切り替えられます。購入日や購入金額が未入力の服は、いつも最後に並びます。選んだ並び順は次回も引き継がれます。</p>
   <h3>合計金額</h3><p>一覧の上部に、登録した服の購入価格の合計と点数が表示されます。価格を入れていない服は0円として数えます。</p>
   <h3>処分した服を削除する</h3><p>詳細画面の「処分して削除」を押し、確認で「削除する」を選びます。削除すると元に戻せません。</p>
@@ -117,7 +122,8 @@ function render(){
   <h3>データの保存について</h3><ul><li>データはこの端末のこのブラウザの中にだけ保存され、外部には送信されません。</li><li>ブラウザの閲覧データを消すと、登録した服も消えます。</li><li>機種変更やブラウザの変更の前に、エクスポートしておくと安心です。</li><li>写真が増えると保存容量が足りなくなることがあります。その場合は警告が出ます。</li></ul></div>`;
  }else{
   const isNew=!items.some(i=>i.id===draft.id);
-  $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button></div>
+  const ls=sorted(),ix=ls.findIndex(i=>i.id===draft.id),hid=c=>c?'':' style="visibility:hidden"';
+  $.innerHTML=`<div class="bar"><button class="link" id="back">‹ 一覧へ</button>${isNew?'':`<div class="nav"><button class="link" id="prev" aria-label="前の服"${hid(ix>0)}>‹ 前へ</button><span class="cnt">${ix+1} / ${ls.length}</span><button class="link" id="next" aria-label="次の服"${hid(ix<ls.length-1)}>次へ ›</button></div>`}</div>
   <div class="photo">${draft.photo?`<img src="${draft.photo}" alt="">`:'写真が未登録です'}</div>
   <div class="row" style="gap:10px"><button class="btn" id="shoot">📷 ${draft.photo?'撮り直す':'カメラで撮影'}</button><button class="btn" id="pick">🖼 端末から選ぶ</button></div>
   <label for="f-name">名称</label><input type="text" id="f-name" value="${esc(draft.name)}" placeholder="例：オックスフォードシャツ">
@@ -141,6 +147,8 @@ $.addEventListener('click',e=>{
   case'help':view='help';render();scrollTo(0,0);break;
   case'impbtn':document.getElementById('imp').click();break;
   case'back':view='list';render();break;
+  case'prev':case'next':{readForm();if(isDirty())return showToast('未保存の変更があります。保存してから移動してください');
+   const ls=sorted(),ix=ls.findIndex(i=>i.id===draft.id),n=ls[ix+(t.id==='next'?1:-1)];if(n)openDetail(n);break}
   case'shoot':readForm();document.getElementById('cam').click();break;
   case'pick':readForm();document.getElementById('pic').click();break;
   case'save':readForm();draft.price=draft.price===''?'':Number(draft.price);
